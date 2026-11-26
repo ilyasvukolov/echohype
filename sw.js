@@ -1,5 +1,5 @@
 // Кэш оболочки приложения: открывается мгновенно и без сети (сами станции, конечно, требуют интернет)
-const CACHE = 'ritm-v1';
+const CACHE = 'echohype-v2';
 const SHELL = ['index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon.png'];
 
 self.addEventListener('install', e => {

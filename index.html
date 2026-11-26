@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Ритм</title>
+<title>Эхо Хайп</title>
 <meta name="description" content="Музыкальный плеер: миллионы треков Audius, чарты, плейлисты, любимое">
 <meta name="theme-color" content="#0e0f13">
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Ритм">
+<meta name="apple-mobile-web-app-title" content="Эхо Хайп">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -263,7 +263,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 <div class="app">
   <aside class="side">
     <nav class="box nav">
-      <a class="brand" href="#/home"><i><svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg></i>Ритм</a>
+      <a class="brand" href="#/home"><i><svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg></i><span>Эхо <span style="color:var(--acc)">Хайп</span></span></a>
       <a class="nl" href="#/home" data-nav="home"><svg viewBox="0 0 24 24"><path d="M12 3 2 11h3v9h5v-6h4v6h5v-9h3z"/></svg>Главная</a>
       <a class="nl" href="#/search" data-nav="search"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/></svg>Поиск</a>
     </nav>
@@ -617,7 +617,7 @@ function syncPlayer(){
 }
 function mediaMeta(){
   if(!('mediaSession' in navigator))return;const t=P.cur();if(!t)return;
-  navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:'Ритм',artwork:t.art?[{src:t.art,sizes:'480x480',type:'image/jpeg'}]:[]});
+  navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:'Эхо Хайп',artwork:t.art?[{src:t.art,sizes:'480x480',type:'image/jpeg'}]:[]});
 }
 if('mediaSession' in navigator){const ms=navigator.mediaSession;const h=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};
   h('play',()=>P.toggle());h('pause',()=>audio.pause());h('previoustrack',()=>P.prev());h('nexttrack',()=>P.next(false));
