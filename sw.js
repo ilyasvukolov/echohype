@@ -1,6 +1,6 @@
 // Кэш оболочки приложения: открывается мгновенно и без сети.
 // Скачанные треки лежат в отдельном кэше 'echohype-audio' — его при обновлении НЕ трогаем.
-const CACHE = 'echohype-v4';
+const CACHE = 'echohype-v5';
 const SHELL = ['index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon.png'];
 
 self.addEventListener('install', e => {
