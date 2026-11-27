@@ -195,6 +195,24 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 .full .seekr input{height:5px}
 .fctl{display:flex;align-items:center;justify-content:space-between;margin-top:14px}
 .fctl .pp{width:66px;height:66px}
+/* живой плеер: кнопка «в такт» при игре, дыхание на паузе, текущая полоса */
+:root{--beat:0;--jx:0px;--jy:0px}
+.fctl .pp,#pPlay{will-change:transform;transition:background .2s}
+body.is-playing .fctl .pp,body.is-playing #pPlay{transform:translate(var(--jx),var(--jy)) scale(calc(1 + var(--beat) * .09));box-shadow:0 0 0 calc(var(--beat) * 12px) rgba(255,255,255,.12),0 0 calc(var(--beat) * 34px) rgba(255,255,255,.35)}
+body.is-paused .fctl .pp,body.is-paused #pPlay{animation:breathe 2.6s ease-in-out infinite}
+@keyframes breathe{0%{transform:scale(1);box-shadow:0 0 0 0 rgba(255,255,255,.35)}50%{transform:scale(1.06)}75%{box-shadow:0 0 0 16px rgba(255,255,255,0)}100%{transform:scale(1);box-shadow:0 0 0 0 rgba(255,255,255,0)}}
+.fbar{position:relative;flex:1;height:24px;display:flex;align-items:center}
+.ftrack{position:absolute;left:0;right:0;top:50%;height:5px;margin-top:-2.5px;border-radius:3px;background:rgba(255,255,255,.18);transform:scaleY(calc(1 + var(--beat) * .5));transition:transform .08s}
+.ffill{position:absolute;left:0;top:0;bottom:0;width:var(--p,0%);border-radius:3px;background:linear-gradient(90deg,#9a9a9a,#fff);transition:width .25s linear}
+.ffill::before{content:"";position:absolute;inset:0;border-radius:inherit;background:repeating-linear-gradient(115deg,rgba(0,0,0,0) 0 7px,rgba(0,0,0,.28) 7px 14px);background-size:30px 100%;opacity:0;transition:opacity .4s}
+body.is-playing .ffill::before{opacity:1;animation:flow .9s linear infinite}
+@keyframes flow{to{background-position:30px 0}}
+.fhead{position:absolute;right:-7px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:#fff;box-shadow:0 0 calc(6px + var(--beat) * 16px) rgba(255,255,255,.75);transform:scaleY(calc(1 / (1 + var(--beat) * .5))) scale(calc(1 + var(--beat) * .45))}
+body.is-paused .fhead{animation:breathe 2.6s ease-in-out infinite}
+.fbar input[type=range]{position:relative;z-index:1;width:100%;height:24px;margin:0;background:transparent!important}
+.fbar input[type=range]::-webkit-slider-thumb{opacity:0!important;width:24px;height:24px}
+.fbar input[type=range]::-moz-range-thumb{opacity:0;width:24px;height:24px}
+@media (prefers-reduced-motion:reduce){body.is-playing .ffill::before,body.is-paused .fctl .pp,body.is-paused #pPlay,body.is-paused .fhead{animation:none}}
 .fctl .pp svg{width:30px;height:30px}
 .fctl .ib svg{width:26px;height:26px}
 .fq{position:absolute;inset:0;background:rgba(0,0,0,.97);z-index:2;display:flex;flex-direction:column;padding:max(14px,env(safe-area-inset-top)) 16px 16px;transform:translateY(100%);transition:transform .25s}
@@ -338,7 +356,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
     </div>
     <div class="fart"><div class="ph" id="fArt"></div></div>
     <div class="fmeta"><div><b id="fTitle"></b><a href="#" id="fArtist"></a></div><button class="ib" id="fLike" aria-label="Нравится"></button></div>
-    <div class="seekr"><span id="fCur">0:00</span><input type="range" id="fSeek" min="0" max="1000" value="0" aria-label="Перемотка"><span id="fDur">0:00</span></div>
+    <div class="seekr"><span id="fCur">0:00</span><div class="fbar"><div class="ftrack"><div class="ffill"><i class="fhead"></i></div></div><input type="range" id="fSeek" min="0" max="1000" value="0" aria-label="Перемотка"></div><span id="fDur">0:00</span></div>
     <div class="fctl">
       <button class="ib" id="fShuf" aria-label="Перемешать"></button>
       <button class="ib" id="fPrev" aria-label="Предыдущий" style="color:var(--ink)"></button>
@@ -766,22 +784,40 @@ audio.addEventListener('error',()=>{
 let dragging=false,lastSave=0;
 audio.addEventListener('timeupdate',()=>{
   const d=audio.duration||P.cur()?.dur||0,c=audio.currentTime;
-  if(!dragging)['#pSeek','#fSeek'].forEach(s=>{const el=$(s);el.value=d?Math.round(c/d*1000):0;el.style.setProperty('--p',(d?c/d*100:0)+'%')});
+  if(!dragging)['#pSeek','#fSeek'].forEach(s=>{const el=$(s),p=(d?c/d*100:0)+'%';el.value=d?Math.round(c/d*1000):0;el.style.setProperty('--p',p);el.parentElement.style.setProperty('--p',p)});
   $('#pCur').textContent=$('#fCur').textContent=mmss(c);$('#pDur').textContent=$('#fDur').textContent=mmss(d);
   $('#mBar').style.width=(d?c/d*100:0)+'%';
   if(Date.now()-lastSave>5000){lastSave=Date.now();store.set('pos',c)}
   if('mediaSession' in navigator&&d&&isFinite(d))try{navigator.mediaSession.setPositionState({duration:d,position:Math.min(c,d),playbackRate:1})}catch(e){}
 });
 ['#pSeek','#fSeek'].forEach(s=>{const el=$(s);
-  el.addEventListener('input',()=>{dragging=true;el.style.setProperty('--p',el.value/10+'%');const d=audio.duration||P.cur()?.dur||0;$('#pCur').textContent=$('#fCur').textContent=mmss(el.value/1000*d)});
+  el.addEventListener('input',()=>{dragging=true;el.style.setProperty('--p',el.value/10+'%');el.parentElement.style.setProperty('--p',el.value/10+'%');const d=audio.duration||P.cur()?.dur||0;$('#pCur').textContent=$('#fCur').textContent=mmss(el.value/1000*d)});
   el.addEventListener('change',()=>{const d=audio.duration||P.cur()?.dur||0;if(d)audio.currentTime=el.value/1000*d;dragging=false});
 });
 const vol=$('#pVol');audio.volume=store.get('vol',.8);vol.value=Math.round(audio.volume*100);vol.style.setProperty('--p',vol.value+'%');
 vol.addEventListener('input',()=>{audio.volume=vol.value/100;audio.muted=false;vol.style.setProperty('--p',vol.value+'%');store.set('vol',audio.volume);syncPlayer()});
 $('#pMute').onclick=()=>{audio.muted=!audio.muted;syncPlayer()};
 
+// «Пульс» кнопки: ритм по темпу 96–144 уд/мин, свой для каждого трека, с акцентами и лёгкой дрожью.
+// Настоящий звук не анализируем: сервер Jamendo запрещает читать аудио со стороны, а без этого анализ дал бы тишину.
+const FX={beat:0,next:0,raf:0,period:500,n:0,id:null};
+const rootS=document.documentElement.style;
+function fxLoop(t){
+  if(audio.paused){FX.raf=0;FX.beat=0;rootS.setProperty('--beat',0);rootS.setProperty('--jx','0px');rootS.setProperty('--jy','0px');return}
+  if(t>=FX.next){FX.n++;const down=FX.n%4===1;FX.beat=Math.max(FX.beat,down?1:(Math.random()<.75?.7:.4));FX.next=t+FX.period;
+    if(Math.random()<.18){FX.next=t+FX.period/2}}
+  FX.beat*=.9;const j=FX.beat*1.6;
+  rootS.setProperty('--beat',FX.beat.toFixed(3));
+  rootS.setProperty('--jx',((Math.random()-.5)*j).toFixed(2)+'px');rootS.setProperty('--jy',((Math.random()-.5)*j).toFixed(2)+'px');
+  FX.raf=requestAnimationFrame(fxLoop);
+}
+function fxSync(t,playing){
+  if(t&&t.id!==FX.id){FX.id=t.id;let h=0;for(const ch of String(t.id))h=(h*31+ch.charCodeAt(0))>>>0;FX.period=60000/(96+h%49);FX.n=0}
+  document.body.classList.toggle('is-playing',playing);document.body.classList.toggle('is-paused',!!t&&!playing);
+  if(playing&&!FX.raf)FX.raf=requestAnimationFrame(fxLoop);
+}
 function syncPlayer(){
-  const t=P.cur(),playing=!!t&&!audio.paused;
+  const t=P.cur(),playing=!!t&&!audio.paused;fxSync(t,playing);
   const icon=playing?I.pause:I.play;
   ['#pPlay','#fPlay','#mPlay'].forEach(s=>{$(s).innerHTML=icon;$(s).setAttribute('aria-label',playing?'Пауза':'Играть')});
   ['#pPrev','#fPrev'].forEach(s=>$(s).innerHTML=I.prev);['#pNext','#fNext'].forEach(s=>$(s).innerHTML=I.next);
