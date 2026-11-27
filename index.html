@@ -877,7 +877,7 @@ function failBox(e,retry=true){return `<div class="empty"><span class="err">Не
 const plCard=p=>`<a class="card" href="#/playlist/${esc(p.id)}">${ph(p.art)}<b>${esc(p.name)}</b><small>${p.album?'Альбом':'Плейлист'} · ${esc(p.by)}</small><button class="fab" data-playall="pl:${esc(p.id)}" aria-label="Слушать">${I.play}</button></a>`;
 const arCard=u=>`<a class="card round" href="#/artist/${esc(u.id)}">${ph(u.pic,I.user)}<b>${esc(u.name)}</b><small>Исполнитель${u.followers?' · '+kfmt(u.followers)+' подп.':''}</small></a>`;
 const genreTiles=()=>`<div class="grid">${GENRES.map(([g,l],k)=>`<a class="tile" href="#/genre/${encodeURIComponent(g)}" style="background:${TILE[k%TILE.length]}">${esc(l)}</a>`).join('')}</div>`;
-function greet(){const h=new Date().getHours();return h<5?'Доброй ночи':h<12?'Доброе утро':h<18?'Добрый день':'Добрый вечер'}
+function greet(){return 'Что сегодня послушаем?'}
 
 const pages={
   async home(my){
