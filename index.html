@@ -261,6 +261,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 .offb svg{width:11px;height:11px;fill:currentColor}
 .prog{font-size:12px;color:var(--acc);font-weight:800;margin-left:6px}
 .pop .note{font-size:12px;color:var(--dim);padding:2px 12px 8px 40px;line-height:1.4}
+.srcsw{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;font-size:13px;font-weight:700;color:var(--muted)}
+.srcsw .sub{font-weight:500;font-size:12px}
 .hint{margin-top:18px;padding:12px 14px;border-radius:8px;background:var(--raise);color:var(--muted);font-size:13px;line-height:1.5}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -394,8 +396,10 @@ const I={
   clock:'<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3v6l5 3 1-1.6-4-2.4V7z"/></svg>'
 };
 // Жанры Audius (значение API → подпись) и цвета плиток
-const GENRES=[['Electronic','Электроника'],['Hip-Hop/Rap','Хип-хоп'],['Pop','Поп'],['Alternative','Альтернатива'],['R&B/Soul','R&B и соул'],['Rock','Рок'],['Lo-Fi','Lo-Fi'],['House','Хаус'],['Techno','Техно'],['Trap','Трэп'],['Dubstep','Дабстеп'],['Drum & Bass','Драм-н-бейс'],['Deep House','Дип-хаус'],['Ambient','Эмбиент'],['Jazz','Джаз'],['Classical','Классика'],['Latin','Латино'],['Reggae','Регги'],['Metal','Метал'],['Acoustic','Акустика'],['Funk','Фанк'],['Soundtrack','Саундтреки'],['Experimental','Эксперимент'],['Downtempo','Даунтемпо'],['Trance','Транс'],['Dance','Танцевальная'],['Disco','Диско'],['Country','Кантри'],['World','Музыка мира'],['Tech House','Тек-хаус']];
+const GENRES=[['Electronic','Электроника','electronic'],['Hip-Hop/Rap','Хип-хоп','hiphop'],['Pop','Поп','pop'],['Alternative','Альтернатива','alternative'],['R&B/Soul','R&B и соул','rnb'],['Rock','Рок','rock'],['Lo-Fi','Lo-Fi','lofi'],['House','Хаус','house'],['Techno','Техно','techno'],['Trap','Трэп','trap'],['Dubstep','Дабстеп','dubstep'],['Drum & Bass','Драм-н-бейс','drumnbass'],['Deep House','Дип-хаус','deephouse'],['Ambient','Эмбиент','ambient'],['Jazz','Джаз','jazz'],['Classical','Классика','classical'],['Latin','Латино','latin'],['Reggae','Регги','reggae'],['Metal','Метал','metal'],['Acoustic','Акустика','acoustic'],['Funk','Фанк','funk'],['Soundtrack','Саундтреки','soundtrack'],['Experimental','Эксперимент','experimental'],['Downtempo','Даунтемпо','downtempo'],['Trance','Транс','trance'],['Dance','Танцевальная','dance'],['Disco','Диско','disco'],['Country','Кантри','country'],['World','Музыка мира','world'],['Tech House','Тек-хаус','techhouse']];
 const GL=Object.fromEntries(GENRES);
+// подписи жанров Jamendo (их теги в нижнем регистре)
+const JGL={...Object.fromEntries(GENRES.map(g=>[g[2],g[1]])),newage:'Нью-эйдж',lounge:'Лаунж',chillout:'Чилаут',indie:'Инди',folk:'Фолк',blues:'Блюз',punk:'Панк',piano:'Фортепиано',relaxation:'Релакс',cinematic:'Кино',hiphop:'Хип-хоп',instrumental:'Инструментал',orchestral:'Оркестр',newwave:'Нью-вейв',edm:'EDM',synthwave:'Синтвейв',chanson:'Шансон',poprock:'Поп-рок',singersongwriter:'Авторская'};
 const TILE=['#d84a1b','#7b5be0','#1e8a5a','#c02868','#2d6fd6','#b07d12','#5a6a7a','#e05a8a','#148a8a','#8a3fbf','#c9481f','#4e7a24','#1f5fa8','#a33b3b','#6c5a2c'];
 
 // ================= API Audius =================
@@ -421,6 +425,84 @@ const PLc=p=>({id:p.id,name:p.playlist_name||'Плейлист',art:art(p.artwor
 const USc=u=>({id:u.id,name:u.name||u.handle,handle:u.handle,pic:art(u.profile_picture,1),followers:u.follower_count||0,tracks:u.track_count||0,verified:!!u.is_verified});
 const tracksOf=arr=>(arr||[]).filter(playable).map(T);
 
+// ================= каталоги: Audius и Jamendo =================
+// Audius блокирует Россию (403 от Cloudflare), Jamendo работает. Выбор хранится в настройках; без выбора — автоопределение.
+const JAM='https://api.jamendo.com/v3.0',JKEY='92e551ae';
+let SRC=store.get('src',null);
+const isJ=id=>typeof id==='string'&&/^j[map]-/.test(id);
+function japi(path,params={}){
+  const u=new URL(JAM+path);u.searchParams.set('client_id',JKEY);u.searchParams.set('format','json');
+  for(const[k,v]of Object.entries(params))if(v!=null&&v!=='')u.searchParams.set(k,v);
+  const key=u.toString();if(cache.has(key))return cache.get(key);
+  const once=()=>{const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),15000);
+    return fetch(key,{signal:ctl.signal}).then(r=>{clearTimeout(tm);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
+      .then(j=>{if(!j.headers||j.headers.status!=='success')throw new Error(j.headers?.error_message||'ошибка Jamendo');return j.results||[]})};
+  // Jamendo иногда отвечает пустым списком на рабочий запрос — повторяем дважды, пустой ответ не запоминаем
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const p=once().then(r=>r.length?r:wait(600).then(once)).then(r=>r.length?r:wait(1200).then(once));
+  cache.set(key,p);p.then(r=>{if(!r.length)cache.delete(key)},()=>cache.delete(key));return p;
+}
+const jimg=(u,w)=>u?safeUrl(String(u).replace(/width=\d+/,'width='+w)):'';
+function JT(t){
+  const g=t.musicinfo&&t.musicinfo.tags&&t.musicinfo.tags.genres;
+  const x={id:'jm-'+t.id,title:t.name||'Без названия',artist:t.artist_name||'',artistId:t.artist_id?'jm-'+t.artist_id:'',
+    sm:jimg(t.image||t.album_image,200),art:jimg(t.image||t.album_image,500),dur:+t.duration||0,genre:(g&&g[0])||'',plays:0,
+    dl:t.audiodownload_allowed===true,ext:'mp3',pos:+t.position||0};
+  TR[x.id]=x;return x;
+}
+const jtracks=r=>(r||[]).filter(t=>t&&t.id).map(JT);
+const JAL=a=>({id:'ja-'+a.id,name:a.name||'Альбом',art:jimg(a.image,500),by:a.artist_name||'',byId:a.artist_id?'jm-'+a.artist_id:'',count:0,album:true});
+const JPL=p=>({id:'jp-'+p.id,name:p.name||'Плейлист',art:'',by:p.user_name||'',byId:'',count:0,album:false});
+const JAR=a=>({id:'jm-'+a.id,name:a.name||'Исполнитель',pic:jimg(a.image,500),followers:0,tracks:0,verified:false});
+const JF={include:'musicinfo',audioformat:'mp32',imagesize:300};
+const JORDER={week:'popularity_week',month:'popularity_month',allTime:'popularity_total'};
+const C={
+  name(){return SRC==='jamendo'?'Jamendo':'Audius'},
+  stream(id){return isJ(id)?`https://prod-1.storage.jamendo.com/?trackid=${encodeURIComponent(id.slice(3))}&format=mp32`:`${API}/tracks/${encodeURIComponent(id)}/stream?app_name=${APP}`},
+  async home(){
+    if(SRC==='jamendo'){
+      const[tr,al,nw]=await Promise.all([japi('/tracks/',{...JF,order:'popularity_week',limit:20}),japi('/albums/',{order:'popularity_week',limit:20,imagesize:500}).catch(()=>[]),japi('/tracks/',{...JF,order:'releasedate_desc',boost:'popularity_week',limit:20}).catch(()=>[])]);
+      return{top:jtracks(tr),pls:al.map(JAL),plTitle:'Популярные альбомы',extra:jtracks(nw),extraTitle:'Новинки'};
+    }
+    const[tr,pl,ug]=await Promise.all([api('/tracks/trending',{time:'week',limit:20}),api('/playlists/trending',{time:'week',limit:20}),api('/tracks/trending/underground',{limit:20}).catch(()=>[])]);
+    return{top:tracksOf(tr),pls:(pl||[]).map(PLc),plTitle:'Популярные плейлисты',extra:tracksOf(ug),extraTitle:'Андеграунд: новые имена'};
+  },
+  async search(q){
+    if(SRC==='jamendo'){
+      const[t,u,a]=await Promise.all([japi('/tracks/',{...JF,search:q,limit:30,order:'relevance'}),japi('/artists/',{namesearch:q,limit:12,imagesize:500}).catch(()=>[]),japi('/albums/',{namesearch:q,limit:12,imagesize:500}).catch(()=>[])]);
+      return{tr:jtracks(t),us:u.map(JAR),ps:a.map(JAL)};
+    }
+    const[t,u,p]=await Promise.all([api('/tracks/search',{query:q,limit:30}),api('/users/search',{query:q,limit:12}).catch(()=>[]),api('/playlists/search',{query:q,limit:12}).catch(()=>[])]);
+    return{tr:tracksOf(t),us:(u||[]).map(USc),ps:(p||[]).map(PLc).filter(x=>x.count>0)};
+  },
+  async genre(g,time){
+    if(SRC==='jamendo'){const tag=g==='all'?'':(GENRES.find(x=>x[0]===g)||[])[2]||g.toLowerCase();return jtracks(await japi('/tracks/',{...JF,order:JORDER[time]||'popularity_week',tags:tag,limit:100}))}
+    return tracksOf(await api('/tracks/trending',{time,limit:100,genre:g==='all'?'':g}));
+  },
+  async playlist(id){
+    if(id.startsWith('ja-')){const x=id.slice(3);const[info,t]=await Promise.all([japi('/albums/',{id:x,imagesize:500}),japi('/tracks/',{...JF,album_id:x,limit:200})]);
+      if(!info.length)throw new Error('альбом не найден');const tr=jtracks(t).sort((a,b)=>a.pos-b.pos);return{p:JAL(info[0]),tr}}
+    if(id.startsWith('jp-')){const x=id.slice(3);const[info,t]=await Promise.all([japi('/playlists/',{id:x}),japi('/playlists/tracks/',{id:x,limit:200,audioformat:'mp32',imagesize:300})]);
+      if(!info.length)throw new Error('плейлист не найден');return{p:JPL(info[0]),tr:jtracks((t[0]||{}).tracks)}}
+    const[info,r]=await Promise.all([api('/playlists/'+encodeURIComponent(id)),api('/playlists/'+encodeURIComponent(id)+'/tracks')]);
+    return{p:PLc(Array.isArray(info)?info[0]:info),tr:tracksOf(r)};
+  },
+  async artist(id){
+    if(isJ(id)){const x=id.slice(3);const[a,t,al]=await Promise.all([japi('/artists/',{id:x,imagesize:500}),japi('/tracks/',{...JF,artist_id:x,order:'popularity_total',limit:50}),japi('/albums/',{artist_id:x,limit:20,imagesize:500}).catch(()=>[])]);
+      if(!a.length)throw new Error('исполнитель не найден');return{a:JAR(a[0]),tr:jtracks(t),ps:al.map(JAL)}}
+    const[u,t,pl]=await Promise.all([api('/users/'+encodeURIComponent(id)),api('/users/'+encodeURIComponent(id)+'/tracks',{limit:50,sort_method:'plays',sort_direction:'desc'}),api('/users/'+encodeURIComponent(id)+'/playlists',{limit:20}).catch(()=>[])]);
+    return{a:USc(Array.isArray(u)?u[0]:u),tr:tracksOf(t),ps:(pl||[]).map(PLc).filter(x=>x.count>0)};
+  }
+};
+function srcSwitch(){return `<div class="srcsw"><span>Каталог</span><div class="seg">${[['jamendo','Jamendo'],['audius','Audius']].map(([v,l])=>`<button class="${SRC===v?'on':''}" data-src="${v}">${l}</button>`).join('')}</div><span class="sub">${SRC==='jamendo'?'работает в России без VPN':'в России только через VPN'}</span></div>`}
+function setSrc(v){if(v===SRC)return;SRC=v;store.set('src',v);toast('Каталог: '+C.name());if(['genre','playlist','artist'].includes(route().name))go('#/home');else render()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-src]');if(b){e.preventDefault();setSrc(b.dataset.src)}});
+async function detectSrc(){
+  if(SRC)return;
+  try{await Promise.race([api('/tracks/trending',{limit:1,time:'week'}),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),6000))]);SRC='audius'}
+  catch(e){SRC='jamendo'}
+}
+
 // ================= данные пользователя =================
 const D={liked:store.get('liked',[]),pls:store.get('pls',[]),recent:store.get('recent',[]),recentPl:store.get('recentPl',[]),off:store.get('off',[])};
 [...D.liked,...D.recent,...D.pls.flatMap(p=>p.tracks),...D.off].forEach(t=>TR[t.id]=t);
@@ -441,7 +523,7 @@ const uid=()=>'my'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)
 // 1) «в приложение»: поток трека сохраняется в Cache Storage и играет без интернета (файл наружу не выдаётся)
 // 2) «файл»: оригинальный файл, только если автор разрешил скачивание на Audius
 const OFF_CACHE='echohype-audio';
-const streamUrl=id=>`${API}/tracks/${encodeURIComponent(id)}/stream?app_name=${APP}`;
+const streamUrl=id=>C.stream(id);
 const offKey=id=>new URL('offline/'+encodeURIComponent(id),location.href.split('#')[0].split('?')[0].replace(/[^/]*$/,'')).href;
 const isOff=id=>D.off.some(x=>x.id===id);
 const mb=n=>n>=1073741824?(n/1073741824).toFixed(1)+' ГБ':Math.max(.1,n/1048576).toFixed(1)+' МБ';
@@ -472,9 +554,17 @@ async function runQueue(){
   while(dlQueue.length){
     const t=dlQueue[0];
     try{
-      const blob=await fetchWithProgress(streamUrl(t.id),p=>setDlProgress(t.id,p));
-      await c.put(offKey(t.id),new Response(blob,{headers:{'Content-Type':blob.type||'audio/mpeg'}}));
-      D.off=[{...t,size:blob.size,at:Date.now()},...D.off.filter(x=>x.id!==t.id)];save('off');ok++;
+      let size=0;
+      if(isJ(t.id)){
+        // сервер Jamendo не отдаёт CORS-заголовки: сохраняем «непрозрачный» ответ, играть его будет service worker
+        setDlProgress(t.id,.5);
+        const r=await fetch(streamUrl(t.id),{mode:'no-cors'});
+        await c.put(offKey(t.id),r);
+      }else{
+        const blob=await fetchWithProgress(streamUrl(t.id),p=>setDlProgress(t.id,p));
+        await c.put(offKey(t.id),new Response(blob,{headers:{'Content-Type':blob.type||'audio/mpeg'}}));size=blob.size;
+      }
+      D.off=[{...t,size,at:Date.now()},...D.off.filter(x=>x.id!==t.id)];save('off');ok++;
     }catch(e){fail++;if(e&&e.name==='QuotaExceededError'){toast('Не хватает места на устройстве');dlQueue.length=1}}
     dlQueue.shift();setDlProgress(t.id,null);refreshOff(t.id);
   }
@@ -487,12 +577,23 @@ async function removeOffline(ids){
   renderLib();if(route().name==='offline')render();toast(ids.length>1?'Скачанные треки удалены':'Удалено из скачанных');
 }
 let blobUrl=null;
+// адрес для проигрывания скачанного: через service worker (работает и для Jamendo), иначе — blob из кэша
+async function offSrc(id){
+  if(navigator.serviceWorker&&navigator.serviceWorker.controller)return offKey(id);
+  return await offlineSrc(id);
+}
 async function offlineSrc(id){
-  try{const r=await (await caches.open(OFF_CACHE)).match(offKey(id));if(!r)return null;const b=await r.blob();if(blobUrl)URL.revokeObjectURL(blobUrl);blobUrl=URL.createObjectURL(b);return blobUrl}catch(e){return null}
+  try{const r=await (await caches.open(OFF_CACHE)).match(offKey(id));if(!r||r.type==='opaque')return null;const b=await r.blob();if(blobUrl)URL.revokeObjectURL(blobUrl);blobUrl=URL.createObjectURL(b);return blobUrl}catch(e){return null}
 }
 const fname=(t,ext)=>((t.artist?t.artist+' - ':'')+t.title).replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,120)+'.'+ext;
 async function downloadFile(t){
   if(!t)return;let ok=t.dl,ext=t.ext||'mp3';
+  if(isJ(t.id)){
+    // Jamendo: их ссылка «скачать» сейчас отвечает ошибкой, а CORS не даёт сохранить поток в файл — открываем mp3 в новой вкладке
+    if(!ok){toast('Автор запретил скачивать файл. Нажмите «Скачать в приложение» — трек будет играть без интернета');return}
+    const a=document.createElement('a');a.href=streamUrl(t.id);a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+    toast('mp3 открыт в новой вкладке: сохраните его через меню браузера (⋮ → Скачать)');return;
+  }
   if(ok===undefined){try{const info=await api('/tracks/'+encodeURIComponent(t.id));const n=T(Array.isArray(info)?info[0]:info);ok=n.dl;ext=n.ext}catch(e){toast('Не удалось проверить трек, нет связи');return}}
   if(!ok){toast('Автор запретил скачивать файл. Нажмите «Скачать в приложение» — трек будет играть без интернета');return}
   toast('Готовлю файл…');
@@ -580,7 +681,7 @@ function trackList(tracks,{ctx,num=true,head=true,showArt=true}={}){
     <div class="tr${P.cur()&&P.cur().id===t.id?' on':''}" data-i="${i}" data-tid="${esc(t.id)}">
       <span class="n">${num?i+1:''}</span>
       <div class="t">${showArt?ph(t.sm||t.art):''}<div><b>${esc(t.title)}</b><small>${offBadge(t.id)}${t.artistId?`<a href="#/artist/${esc(t.artistId)}" data-stop>${esc(t.artist)}</a>`:esc(t.artist)}<span class="prog" data-prog="${esc(t.id)}"></span></small></div></div>
-      <span class="g">${esc(GL[t.genre]||t.genre)}</span>
+      <span class="g">${esc(GL[t.genre]||JGL[t.genre]||t.genre)}</span>
       <button class="ib lk${isLiked(t.id)?' liked':''}" data-like="${esc(t.id)}" aria-label="Нравится">${isLiked(t.id)?I.heartOn:I.heart}</button>
       <span class="d">${mmss(t.dur)}</span>
       <button class="ib mn" data-menu="${esc(t.id)}" aria-label="Ещё">${I.dots}</button>
@@ -605,7 +706,7 @@ document.addEventListener('click',e=>{
 async function playAll(src,shuffle){
   let list;
   if(LISTS[src])list=LISTS[src];
-  else if(src.startsWith('pl:')){try{list=tracksOf(await api('/playlists/'+encodeURIComponent(src.slice(3))+'/tracks'))}catch(e){toast('Не удалось загрузить плейлист');return}}
+  else if(src.startsWith('pl:')){try{list=(await C.playlist(src.slice(3))).tr}catch(e){toast('Не удалось загрузить плейлист');return}}
   else if(src.startsWith('my:')){const p=D.pls.find(x=>x.id===src.slice(3));list=p?p.tracks:[]}
   else if(src==='liked')list=D.liked;
   else if(src==='off')list=D.off;
@@ -627,7 +728,7 @@ const P={
   async load(autoplay){
     const t=this.cur();if(!t)return;const my=++this.seq;
     addRecent(t);syncPlayer();markPlaying();mediaMeta();saveState();
-    let src=null;if(isOff(t.id))src=await offlineSrc(t.id); // скачанный — играем из памяти устройства
+    let src=null;if(isOff(t.id))src=await offSrc(t.id); // скачанный — играем из памяти устройства
     if(my!==this.seq)return;
     audio.src=src||streamUrl(t.id);
     if(autoplay)audio.play().catch(e=>{if(e.name==='NotAllowedError')syncPlayer()});
@@ -736,9 +837,9 @@ function go(h){if(location.hash===h)render();else location.hash=h}
 let rid=0;const hist=[];
 const V=$('#view');
 function skel(){return `<div class="sk" style="height:34px;width:40%;margin-bottom:26px"></div><div class="row">${'<div><div class="sk" style="aspect-ratio:1;margin-bottom:10px"></div><div class="sk" style="height:14px;width:70%"></div></div>'.repeat(6)}</div><div style="margin-top:30px">${'<div class="sk" style="height:48px;margin-bottom:8px"></div>'.repeat(6)}</div>`}
-function failBox(e,retry=true){return `<div class="empty"><span class="err">Не получилось загрузить: ${esc(e.message||e)}.</span><br>Проверьте интернет${retry?' и <button class="more" onclick="render()">Повторить</button>':''}${D.off.length?`<br><br>Без интернета можно слушать <a href="#/offline" style="color:var(--acc);font-weight:700">скачанные треки (${D.off.length})</a>`:''}</div>`}
+function failBox(e,retry=true){return `<div class="empty"><span class="err">Не получилось загрузить каталог ${C.name()}: ${esc(e.message||e)}.</span><br>${SRC!=='jamendo'?'Audius блокирует пользователей из России — без VPN он не работает.<br><button class="more" data-src="jamendo" style="display:inline-block">Переключиться на Jamendo</button><br>':'Проверьте интернет'}${retry?' <button class="more" onclick="render()" style="display:inline-block">Повторить</button>':''}${D.off.length?`<br><br>Без интернета можно слушать <a href="#/offline" style="color:var(--acc);font-weight:700">скачанные треки (${D.off.length})</a>`:''}</div>`}
 const plCard=p=>`<a class="card" href="#/playlist/${esc(p.id)}">${ph(p.art)}<b>${esc(p.name)}</b><small>${p.album?'Альбом':'Плейлист'} · ${esc(p.by)}</small><button class="fab" data-playall="pl:${esc(p.id)}" aria-label="Слушать">${I.play}</button></a>`;
-const arCard=u=>`<a class="card round" href="#/artist/${esc(u.id)}">${ph(u.pic,I.user)}<b>${esc(u.name)}</b><small>Исполнитель · ${kfmt(u.followers)} подп.</small></a>`;
+const arCard=u=>`<a class="card round" href="#/artist/${esc(u.id)}">${ph(u.pic,I.user)}<b>${esc(u.name)}</b><small>Исполнитель${u.followers?' · '+kfmt(u.followers)+' подп.':''}</small></a>`;
 const genreTiles=()=>`<div class="grid">${GENRES.map(([g,l],k)=>`<a class="tile" href="#/genre/${encodeURIComponent(g)}" style="background:${TILE[k%TILE.length]}">${esc(l)}</a>`).join('')}</div>`;
 function greet(){const h=new Date().getHours();return h<5?'Доброй ночи':h<12?'Доброе утро':h<18?'Добрый день':'Добрый вечер'}
 
@@ -746,44 +847,41 @@ const pages={
   async home(my){
     V.innerHTML=skel();
     const quick=[{href:'#/liked',name:'Любимые треки',icon:I.liked,art:'',c:'#7b3fe0'},...(D.off.length?[{href:'#/offline',name:'Скачанные',icon:I.dl,art:'',c:'#ff7a1a'}]:[]),...D.pls.slice(0,3).map(p=>({href:'#/my/'+p.id,name:p.name,art:myCover(p)})),...D.recentPl.slice(0,4).map(p=>({href:'#/playlist/'+p.id,name:p.name,art:p.art}))].slice(0,6);
-    let tr,pl,ug;
-    try{[tr,pl,ug]=await Promise.all([api('/tracks/trending',{time:'week',limit:20}),api('/playlists/trending',{time:'week',limit:20}),api('/tracks/trending/underground',{limit:20}).catch(()=>[])])}
-    catch(e){if(my===rid)V.innerHTML=`<h1>${greet()}</h1>`+failBox(e);return}
+    let h;
+    try{h=await C.home()}catch(e){if(my===rid)V.innerHTML=`<h1>${greet()}</h1>${srcSwitch()}`+failBox(e);return}
     if(my!==rid)return;
-    const top=tracksOf(tr),uTr=tracksOf(ug);
-    V.innerHTML=`<h1>${greet()}</h1>
+    const top=h.top,uTr=h.extra;
+    V.innerHTML=`<h1>${greet()}</h1>${srcSwitch()}
       <div class="quick">${quick.map(q=>`<a class="q" href="${q.href}">${q.icon?`<div class="ph" style="background:linear-gradient(135deg,${q.c},#c9a6ff);color:#fff">${q.icon}</div>`:ph(q.art)}<span>${esc(q.name)}</span></a>`).join('')}</div>
       ${D.recent.length?`<h2>Недавно слушали <a href="#/recent">Все</a></h2><div class="row">${D.recent.slice(0,12).map((t,i)=>`<div class="card" data-recent="${i}" role="button" tabindex="0">${ph(t.art)}<b>${esc(t.title)}</b><small>${esc(t.artist)}</small></div>`).join('')}</div>`:''}
       <h2>Чарт недели <a href="#/genre/all">Весь чарт</a></h2>${trackList(top.slice(0,10),{ctx:'chart'})}
-      <h2>Популярные плейлисты</h2><div class="row">${(pl||[]).map(PLc).map(plCard).join('')}</div>
-      ${uTr.length?`<h2>Андеграунд: новые имена</h2><div class="row">${uTr.map((t,i)=>`<div class="card" data-ug="${i}" role="button" tabindex="0">${ph(t.art)}<b>${esc(t.title)}</b><small>${esc(t.artist)}</small></div>`).join('')}</div>`:''}
+      ${h.pls.length?`<h2>${h.plTitle}</h2><div class="row">${h.pls.map(plCard).join('')}</div>`:''}
+      ${uTr.length?`<h2>${h.extraTitle}</h2><div class="row">${uTr.map((t,i)=>`<div class="card" data-ug="${i}" role="button" tabindex="0">${ph(t.art)}<b>${esc(t.title)}</b><small>${esc(t.artist)}</small></div>`).join('')}</div>`:''}
       <h2>Жанры</h2>${genreTiles()}`;
     V.querySelectorAll('[data-recent]').forEach(c=>c.onclick=()=>P.playList(D.recent,+c.dataset.recent,'recent','recent'));
     V.querySelectorAll('[data-ug]').forEach(c=>c.onclick=()=>P.playList(uTr,+c.dataset.ug,'ug','ug'));
   },
   async search(my){
     const q=route().q.get('q')||'';const inp=$('#q');if(document.activeElement!==inp)inp.value=q;
-    if(!q){V.innerHTML=`<h1 style="margin-bottom:20px">Все жанры</h1>${genreTiles()}`;return}
+    if(!q){V.innerHTML=`<h1 style="margin-bottom:12px">Все жанры</h1>${srcSwitch()}<div style="height:14px"></div>${genreTiles()}`;return}
     V.innerHTML=skel();
-    let t,u,p;
-    try{[t,u,p]=await Promise.all([api('/tracks/search',{query:q,limit:30}),api('/users/search',{query:q,limit:12}).catch(()=>[]),api('/playlists/search',{query:q,limit:12}).catch(()=>[])])}
-    catch(e){if(my===rid)V.innerHTML=failBox(e);return}
+    let s;try{s=await C.search(q)}catch(e){if(my===rid)V.innerHTML=failBox(e);return}
     if(my!==rid)return;
-    const tr=tracksOf(t),us=(u||[]).map(USc),ps=(p||[]).map(PLc).filter(x=>x.count>0);
-    if(!tr.length&&!us.length&&!ps.length){V.innerHTML=`<div class="empty">По запросу «${esc(q)}» ничего не нашлось.<br>Проверьте написание или попробуйте по-английски.</div>`;return}
-    V.innerHTML=`${tr.length?`<h2 style="margin-top:0">Треки</h2>${trackList(tr,{ctx:'search'})}`:''}
+    const {tr,us,ps}=s;
+    if(!tr.length&&!us.length&&!ps.length){V.innerHTML=`<div class="empty">В каталоге ${C.name()} по запросу «${esc(q)}» ничего не нашлось.<br>Проверьте написание, попробуйте по-английски или <button class="more" data-src="${SRC==='jamendo'?'audius':'jamendo'}" style="display:inline-block">поищите в ${SRC==='jamendo'?'Audius':'Jamendo'}</button></div>`;return}
+    V.innerHTML=`${tr.length?`<h2 style="margin-top:0">Треки <span class="sub">${C.name()}</span></h2>${trackList(tr,{ctx:'search'})}`:''}
       ${us.length?`<h2>Исполнители</h2><div class="row">${us.map(arCard).join('')}</div>`:''}
-      ${ps.length?`<h2>Плейлисты и альбомы</h2><div class="row">${ps.map(plCard).join('')}</div>`:''}`;
+      ${ps.length?`<h2>${SRC==='jamendo'?'Альбомы':'Плейлисты и альбомы'}</h2><div class="row">${ps.map(plCard).join('')}</div>`:''}`;
   },
   async genre(my){
     const g=route().arg,time=route().q.get('time')||'week',all=g==='all';
     const label=all?'Чарт':GL[g]||g;
     V.innerHTML=skel();
-    let r;try{r=await api('/tracks/trending',{time,limit:100,genre:all?'':g})}catch(e){if(my===rid)V.innerHTML=failBox(e);return}
+    let tr;try{tr=await C.genre(g,time)}catch(e){if(my===rid)V.innerHTML=failBox(e);return}
     if(my!==rid)return;
-    const tr=tracksOf(r);const k=GENRES.findIndex(x=>x[0]===g);
+    const k=GENRES.findIndex(x=>x[0]===g);
     const key='g:'+g;
-    V.innerHTML=`<div class="hero" style="--hc:${k>=0?TILE[k%TILE.length]:'#5a4520'}"><div><div class="kind">${all?'Все жанры':'Жанр'}</div><h1>${esc(label)}</h1><div class="meta">Самое популярное на Audius · ${plural(tr.length,'трек','трека','треков')}</div></div></div>
+    V.innerHTML=`<div class="hero" style="--hc:${k>=0?TILE[k%TILE.length]:'#5a4520'}"><div><div class="kind">${all?'Все жанры':'Жанр'}</div><h1>${esc(label)}</h1><div class="meta">Самое популярное на ${C.name()} · ${plural(tr.length,'трек','трека','треков')}</div></div></div>
       <div class="actions"><button class="fab" id="gPlay" aria-label="Слушать">${I.play}</button><button class="ib" id="gShuf" aria-label="Перемешать и слушать" title="Перемешать">${I.shuf}</button><button class="ib" data-dlall title="Скачать все в приложение" aria-label="Скачать все в приложение">${I.dl}</button>
       <div class="seg" style="margin-left:auto">${[['week','Неделя'],['month','Месяц'],['allTime','Всё время']].map(([v,l])=>`<button class="${time===v?'on':''}" data-time="${v}">${l}</button>`).join('')}</div></div>
       ${trackList(tr,{ctx:key})}`;
@@ -793,9 +891,9 @@ const pages={
   },
   async playlist(my){
     const id=route().arg;V.innerHTML=skel();
-    let info,r;try{[info,r]=await Promise.all([api('/playlists/'+encodeURIComponent(id)),api('/playlists/'+encodeURIComponent(id)+'/tracks')])}catch(e){if(my===rid)V.innerHTML=failBox(e);return}
+    let r;try{r=await C.playlist(id)}catch(e){if(my===rid)V.innerHTML=failBox(e);return}
     if(my!==rid)return;
-    const p=PLc(Array.isArray(info)?info[0]:info),tr=tracksOf(r);rememberPl(p);
+    const p=r.p,tr=r.tr;if(!p.art&&tr[0])p.art=tr[0].art;rememberPl(p);
     const dur=tr.reduce((a,t)=>a+t.dur,0);
     V.innerHTML=`<div class="hero">${ph(p.art)}<div><div class="kind">${p.album?'Альбом':'Плейлист'}</div><h1>${esc(p.name)}</h1>
       <div class="meta">${p.byId?`<a href="#/artist/${esc(p.byId)}"><b>${esc(p.by)}</b></a>`:esc(p.by)} · ${plural(tr.length,'трек','трека','треков')}${dur?', '+total(dur):''}</div></div></div>
@@ -806,15 +904,16 @@ const pages={
   },
   async artist(my){
     const id=route().arg;V.innerHTML=skel();
-    let u,t,pl;try{[u,t,pl]=await Promise.all([api('/users/'+encodeURIComponent(id)),api('/users/'+encodeURIComponent(id)+'/tracks',{limit:50,sort_method:'plays',sort_direction:'desc'}),api('/users/'+encodeURIComponent(id)+'/playlists',{limit:20}).catch(()=>[])])}
-    catch(e){if(my===rid)V.innerHTML=failBox(e);return}
+    let r;try{r=await C.artist(id)}catch(e){if(my===rid)V.innerHTML=failBox(e);return}
     if(my!==rid)return;
-    const a=USc(Array.isArray(u)?u[0]:u),tr=tracksOf(t),ps=(pl||[]).map(PLc).filter(x=>x.count>0);
+    const a=r.a,tr=r.tr,ps=r.ps,j=isJ(id);
+    const meta=j?`${plural(tr.length,'популярный трек','популярных трека','популярных треков')} · Jamendo`
+      :`${kfmt(a.followers)} ${a.followers%10===1&&a.followers%100!==11?'подписчик':'подписчиков'} · ${plural(a.tracks,'трек','трека','треков')}`;
     V.innerHTML=`<div class="hero round">${ph(a.pic,I.user)}<div><div class="kind">${a.verified?'✓ Подтверждённый исполнитель':'Исполнитель'}</div><h1>${esc(a.name)}</h1>
-      <div class="meta">${kfmt(a.followers)} ${a.followers%10===1&&a.followers%100!==11?'подписчик':'подписчиков'} · ${plural(a.tracks,'трек','трека','треков')}</div></div></div>
+      <div class="meta">${meta}</div></div></div>
       <div class="actions"><button class="fab" id="aPlay" aria-label="Слушать">${I.play}</button><button class="ib" id="aShuf" title="Перемешать">${I.shuf}</button><button class="ib" data-dlall title="Скачать все в приложение" aria-label="Скачать все в приложение">${I.dl}</button></div>
       <h2 style="margin-top:6px">Популярные треки</h2>${trackList(tr,{ctx:'artist'})}
-      ${ps.length?`<h2>Альбомы и плейлисты</h2><div class="row">${ps.map(plCard).join('')}</div>`:''}`;
+      ${ps.length?`<h2>Альбомы${j?'':' и плейлисты'}</h2><div class="row">${ps.map(plCard).join('')}</div>`:''}`;
     const lk=V.querySelector('[data-list]')?.dataset.list;$('#aPlay').onclick=()=>lk&&playAll(lk,false);$('#aShuf').onclick=()=>lk&&playAll(lk,true);
   },
   liked(){
@@ -827,11 +926,11 @@ const pages={
     const tr=D.off,size=tr.reduce((a,t)=>a+(t.size||0),0);
     let free='';try{if(navigator.storage&&navigator.storage.estimate){const e=await navigator.storage.estimate();if(e.quota)free=` · свободно около ${mb(Math.max(0,e.quota-e.usage))}`}}catch(e){}
     if(my!==rid)return;
-    V.innerHTML=`<div class="hero" style="--hc:#8a4a10"><div class="ph" style="background:linear-gradient(135deg,#ffb020,#ff7a1a);color:#1a1204">${I.dl}</div><div><div class="kind">Без интернета</div><h1>Скачанные</h1><div class="meta">${plural(tr.length,'трек','трека','треков')} · ${mb(size)}${free}</div></div></div>
+    V.innerHTML=`<div class="hero" style="--hc:#8a4a10"><div class="ph" style="background:linear-gradient(135deg,#ffb020,#ff7a1a);color:#1a1204">${I.dl}</div><div><div class="kind">Без интернета</div><h1>Скачанные</h1><div class="meta">${plural(tr.length,'трек','трека','треков')}${size?' · '+mb(size):''}${free}</div></div></div>
       ${tr.length?`<div class="actions"><button class="fab" data-playall="off" aria-label="Слушать">${I.play}</button><button class="ib" data-playall="off" data-shuffle="1" title="Перемешать">${I.shuf}</button><button class="ib" id="offClear" title="Удалить все скачанные" aria-label="Удалить все скачанные">${I.trash}</button></div>${trackList(tr,{ctx:'off'})}
       <div class="hint">Эти треки хранятся внутри приложения на этом устройстве и играют без интернета. Если удалить приложение или очистить данные сайта в браузере, они пропадут.</div>`
       :`<div class="empty">Здесь будут треки для прослушивания без интернета.<br>Нажмите «⋯» у трека → «Скачать в приложение» или ⤓ на странице плейлиста.</div>`}`;
-    const c=$('#offClear');if(c)c.onclick=async()=>{const ok=await modal({title:'Удалить все скачанные?',text:`С устройства удалятся ${plural(tr.length,'трек','трека','треков')} (${mb(size)}). В каталоге они останутся, их можно будет скачать снова.`,ok:'Удалить',danger:true});if(ok)removeOffline(tr.map(t=>t.id))};
+    const c=$('#offClear');if(c)c.onclick=async()=>{const ok=await modal({title:'Удалить все скачанные?',text:`С устройства удалятся ${plural(tr.length,'трек','трека','треков')}${size?' ('+mb(size)+')':''}. В каталоге они останутся, их можно будет скачать снова.`,ok:'Удалить',danger:true});if(ok)removeOffline(tr.map(t=>t.id))};
   },
   recent(){
     V.innerHTML=`<h1 style="margin-bottom:20px">Недавно слушали</h1>${D.recent.length?trackList(D.recent,{ctx:'recent'}):'<div class="empty">Вы ещё ничего не слушали</div>'}`;
@@ -845,7 +944,7 @@ const pages={
       ${p.tracks.length?trackList(p.tracks,{ctx:'my:'+p.id}):`<div class="empty">Плейлист пустой.<br>Добавляйте треки через меню «⋯» → «Добавить в плейлист».</div>`}`;
   },
   library(){
-    V.innerHTML=`<h1 style="margin-bottom:16px">Моя медиатека</h1>
+    V.innerHTML=`<h1>Моя медиатека</h1>${srcSwitch()}<div style="height:16px"></div>
       <div class="lib-l" style="overflow:visible">${libItems()}</div>
       <button class="more" id="libNew">${'+ Создать плейлист'}</button>`;
     $('#libNew').onclick=()=>createPl().then(p=>p&&go('#/my/'+p.id));
@@ -891,10 +990,10 @@ document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.tar
 (function restore(){
   const s=store.get('state',null);
   if(s&&s.queue&&s.queue.length){P.queue=s.queue;P.i=Math.min(s.i,s.queue.length-1);P.src=s.src||'';s.queue.forEach(t=>TR[t.id]=t);
-    const t=P.cur();if(t){audio.preload='metadata';audio.src=streamUrl(t.id);if(isOff(t.id))offlineSrc(t.id).then(s=>{if(s&&P.cur()===t&&audio.paused)audio.src=s});
+    const t=P.cur();if(t){audio.preload='metadata';audio.src=streamUrl(t.id);if(isOff(t.id))offSrc(t.id).then(s=>{if(s&&P.cur()===t&&audio.paused)audio.src=s});
       const pos=store.get('pos',0);if(pos)audio.addEventListener('loadedmetadata',()=>{try{audio.currentTime=pos}catch(e){}},{once:true});mediaMeta()}}
 })();
-syncPlayer();renderLib();render();
+syncPlayer();renderLib();V.innerHTML=skel();detectSrc().then(render);
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
