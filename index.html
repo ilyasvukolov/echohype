@@ -448,13 +448,17 @@ const tracksOf=arr=>(arr||[]).filter(playable).map(T);
 const JAM='https://api.jamendo.com/v3.0',JKEY='92e551ae';
 let SRC=store.get('src',null);
 const isJ=id=>typeof id==='string'&&/^j[map]-/.test(id);
+const DEAD=new Set(['jm-2034080',...store.get('dead',[])]);
+function markDead(id){if(!isJ(id)||DEAD.has(id))return;DEAD.add(id);store.set('dead',[...DEAD].slice(-500))}
 function japi(path,params={}){
   const u=new URL(JAM+path);u.searchParams.set('client_id',JKEY);u.searchParams.set('format','json');
   for(const[k,v]of Object.entries(params))if(v!=null&&v!=='')u.searchParams.set(k,v);
   const key=u.toString();if(cache.has(key))return cache.get(key);
   const once=()=>{const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),15000);
     return fetch(key,{signal:ctl.signal}).then(r=>{clearTimeout(tm);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
-      .then(j=>{if(!j.headers||j.headers.status!=='success')throw new Error(j.headers?.error_message||'ошибка Jamendo');return j.results||[]})};
+      .then(j=>{if(!j.headers||j.headers.status!=='success')throw new Error(j.headers?.error_message||'ошибка Jamendo');
+        // треки, удалённые на самом Jamendo (сервер отдаёт 404), прячем из списков
+        return (j.results||[]).filter(r=>!(r&&'audio' in r&&DEAD.has('jm-'+r.id)))})};
   // Jamendo иногда отвечает пустым списком на рабочий запрос — повторяем дважды, пустой ответ не запоминаем
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const p=once().then(r=>r.length?r:wait(600).then(once)).then(r=>r.length?r:wait(1200).then(once));
@@ -774,13 +778,19 @@ const P={
 function shuffleArr(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function saveState(){store.set('state',{queue:P.queue.slice(0,300),i:P.i,src:P.src})}
 audio.addEventListener('ended',()=>P.next(true));
-audio.addEventListener('playing',()=>{P.errs=0;syncPlayer();markPlaying()});
+audio.addEventListener('playing',()=>{P.errs=0;if(P.cur()&&isJ(P.cur().id))P.okJ=true;syncPlayer();markPlaying()});
 audio.addEventListener('pause',()=>{syncPlayer();markPlaying();store.set('pos',audio.currentTime)});
 audio.addEventListener('error',()=>{
   if(!P.cur()||!audio.src)return;
+  // помечаем трек удалённым, только если другие треки Jamendo в этот раз играли (значит, сеть ни при чём)
+  if(P.okJ&&audio.error&&audio.error.code===4&&!audio.src.includes('/offline/'))markDead(P.cur().id);
   P.errs++;toast('Трек сейчас недоступен'+(P.errs<5?', включаю следующий':''));
   if(P.errs<5)setTimeout(()=>P.next(false),900);
 });
+// если звук долго не приходит — подсказываем, где проверить связь
+let waitT=null;
+audio.addEventListener('waiting',()=>{clearTimeout(waitT);waitT=setTimeout(()=>{if(audio.readyState<3&&!audio.paused)toast('Музыка не загружается. Медиатека → «Проверка связи»')},15000)});
+['playing','pause','emptied'].forEach(ev=>audio.addEventListener(ev,()=>clearTimeout(waitT)));
 let dragging=false,lastSave=0;
 audio.addEventListener('timeupdate',()=>{
   const d=audio.duration||P.cur()?.dur||0,c=audio.currentTime;
@@ -979,10 +989,54 @@ const pages={
       <button class="ib" data-plmenu="${esc(p.id)}" aria-label="Ещё">${I.dots}</button></div>
       ${p.tracks.length?trackList(p.tracks,{ctx:'my:'+p.id}):`<div class="empty">Плейлист пустой.<br>Добавляйте треки через меню «⋯» → «Добавить в плейлист».</div>`}`;
   },
+  // Проверка связи: что именно не доходит до телефона — каталог, обложки или сама музыка
+  async diag(my){
+    const net=navigator.connection&&navigator.connection.effectiveType?' · сеть '+navigator.connection.effectiveType:'';
+    const dev=/iPhone|iPad/.test(navigator.userAgent)?'iPhone':/Android/.test(navigator.userAgent)?'Android':'компьютер';
+    V.innerHTML=`<h1>Проверка связи</h1><div class="meta" style="color:var(--muted);margin:-6px 0 16px">${dev}${net} · ${new Date().toLocaleString('ru-RU')}</div>
+      <div id="dg"></div><button class="more" id="dgRun" style="margin-top:14px">Проверить ещё раз</button>
+      <p style="color:var(--muted);font-size:13px;margin-top:14px">Сделайте скриншот этой страницы и пришлите его — по нему видно, что блокируется.</p>`;
+    $('#dgRun').onclick=()=>render();
+    const box=$('#dg');
+    const row=(name)=>{const d=document.createElement('div');d.style.cssText='display:flex;gap:12px;align-items:flex-start;padding:12px 14px;margin-bottom:8px;background:var(--raise);border-radius:8px';d.innerHTML=`<b style="width:22px;flex:none">…</b><div><b>${name}</b><div style="color:var(--muted);font-size:13px;margin-top:2px">проверяю…</div></div>`;box.appendChild(d);
+      return (ok,txt)=>{d.firstChild.textContent=ok?'✓':'✗';d.firstChild.style.color=ok?'#fff':'#ff6b6b';d.lastChild.lastChild.textContent=txt}};
+    const sec=t0=>((performance.now()-t0)/1000).toFixed(1)+' с';
+    const tfetch=(u,ms)=>{const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),ms);return fetch(u,{signal:ac.signal,cache:'no-store'}).finally(()=>clearTimeout(tm))};
+    // 1. каталог Jamendo (ответ ~30 КБ — заодно видно «зависание» после 16 КБ)
+    let tr=null,alt=[];{const done=row('Каталог Jamendo');const t0=performance.now();
+      try{let j={};for(let k=0;k<3&&!tr;k++){if(k)await new Promise(r=>setTimeout(r,800));const r=await tfetch(`${JAM}/tracks/?client_id=${JKEY}&format=json&limit=40&include=musicinfo&audioformat=mp32&imagesize=300&order=popularity_week&nc=${Date.now()}`,15000);j=await r.json();alt=(j.results||[]).filter(x=>!DEAD.has('jm-'+x.id));tr=alt[0]}
+        done(!!tr,tr?`ответил за ${sec(t0)}`:'пустой ответ ('+(j.headers&&j.headers.error_message||'нет треков')+')')}
+      catch(e){done(false,e.name==='AbortError'?'нет ответа за 15 с — соединение зависает':'ошибка: '+e.message)}}
+    if(my!==rid)return;
+    // 2. обложка
+    if(tr){const done=row('Обложки Jamendo');const t0=performance.now();
+      await new Promise(res=>{const im=new Image();const tm=setTimeout(()=>{im.src='';done(false,'не загрузилась за 12 с');res()},12000);
+        im.onload=()=>{clearTimeout(tm);done(true,`загрузилась за ${sec(t0)}`);res()};im.onerror=()=>{clearTimeout(tm);done(false,'ошибка загрузки');res()};im.src=tr.image+(tr.image.includes('?')?'&':'?')+'nc='+Date.now()})}
+    if(my!==rid)return;
+    // 3. сама музыка: сколько секунд трека успело загрузиться
+    if(tr){const done=row('Музыка Jamendo (сервер storage.jamendo.com)');
+      const one=(tr)=>new Promise(res=>{const t0=performance.now();const a=new Audio();a.muted=true;a.preload='auto';let meta=0,fin=false;
+        const end=(ok,txt,bad)=>{if(fin)return;fin=true;clearTimeout(tm);a.removeAttribute('src');a.load();res({ok,txt,bad})};
+        const buf=()=>a.buffered.length?a.buffered.end(a.buffered.length-1):0;
+        a.onloadedmetadata=()=>{meta=performance.now()};
+        a.onprogress=()=>{if(buf()>=30)end(true,`загружается нормально: 30 с музыки за ${sec(t0)}`)};
+        a.onerror=()=>end(false,'сервер не отдал файл (ошибка '+(a.error&&a.error.code)+')',true);
+        const tm=setTimeout(()=>{const b=buf();end(b>=8,meta?`за 20 с загрузилось только ${b.toFixed(0)} с музыки — соединение тормозит или зависает`:'за 20 с не пришло ни байта звука')},20000);
+        a.src=C.stream('jm-'+tr.id)+'&nc='+Date.now()});
+      // если первый трек удалён на Jamendo — пробуем следующие
+      let r,fails=0;for(const x of alt.slice(0,3)){r=await one(x);if(my!==rid)return;if(!r.bad)break;fails++}
+      done(r.ok,r.txt+(fails&&r.ok?` (пропущено удалённых треков: ${fails})`:fails>1?` — ${fails} трека подряд`:''))}
+    if(my!==rid)return;
+    // 4. Audius (для сравнения)
+    {const done=row('Каталог Audius');const t0=performance.now();
+      try{const r=await tfetch(`${API}/tracks/trending?limit=1&app_name=${APP}`,8000);done(r.ok,r.ok?`ответил за ${sec(t0)}`:`заблокирован (код ${r.status}) — в России работает только через VPN`)}
+      catch(e){done(false,'нет ответа — в России работает только через VPN')}}
+  },
   library(){
     V.innerHTML=`<h1>Моя медиатека</h1>${srcSwitch()}<div style="height:16px"></div>
       <div class="lib-l" style="overflow:visible">${libItems()}</div>
-      <button class="more" id="libNew">${'+ Создать плейлист'}</button>`;
+      <button class="more" id="libNew">${'+ Создать плейлист'}</button>
+      <a class="more" href="#/diag" style="display:block;text-align:center;margin-top:10px">Музыка не играет? Проверка связи</a>`;
     $('#libNew').onclick=()=>createPl().then(p=>p&&go('#/my/'+p.id));
   }
 };
